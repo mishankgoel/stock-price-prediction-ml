@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -211,25 +212,62 @@ def ensure_sample_datasets(data_dir: Path, tickers: list[str] | None = None) -> 
     return paths
 
 
+def search_yahoo_symbols(query: str, limit: int = 8) -> list[dict[str, str]]:
+    """Search global listed equities/ETFs on Yahoo Finance by company name or symbol."""
+    cleaned = query.strip()
+    if not cleaned:
+        return []
+
+    encoded = urllib.parse.quote(cleaned)
+    url = f"https://query1.finance.yahoo.com/v1/finance/search?q={encoded}&quotesCount={limit}&newsCount=0"
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.URLError as exc:
+        raise RuntimeError(f"Symbol search unavailable: {exc}") from exc
+
+    results: list[dict[str, str]] = []
+    for item in payload.get("quotes", []):
+        symbol = item.get("symbol")
+        qtype = item.get("quoteType", "")
+        if not symbol or qtype not in {"EQUITY", "ETF", "INDEX"}:
+            continue
+        results.append(
+            {
+                "symbol": str(symbol),
+                "name": str(item.get("shortname") or item.get("longname") or symbol),
+                "exchange": str(item.get("exchDisp") or item.get("exchange") or ""),
+                "type": str(qtype),
+            }
+        )
+    return results
+
+
 def fetch_yahoo_ohlcv(ticker: str, range_str: str = "2y", interval: str = "1d") -> pd.DataFrame:
     """Fetch live daily OHLCV bars from Yahoo Finance public chart API."""
+    encoded_ticker = urllib.parse.quote(ticker.upper())
     url = (
-        f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker.upper()}"
+        f"https://query1.finance.yahoo.com/v8/finance/chart/{encoded_ticker}"
         f"?range={range_str}&interval={interval}"
     )
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
     try:
         with urllib.request.urlopen(req, timeout=15) as resp:
             payload = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raise ValueError(f"Ticker '{ticker.upper()}' was not found on Yahoo Finance (HTTP {exc.code}).") from exc
     except urllib.error.URLError as exc:
         raise RuntimeError(f"Failed to fetch live data for {ticker}: {exc}") from exc
 
     result = payload.get("chart", {}).get("result")
     if not result:
-        raise RuntimeError(f"Unexpected Yahoo Finance response for {ticker}")
+        raise ValueError(f"Ticker '{ticker.upper()}' returned no market data on Yahoo Finance.")
 
     series = result[0]
-    timestamps = series["timestamp"]
+    timestamps = series.get("timestamp")
+    if not timestamps:
+        raise ValueError(f"Ticker '{ticker.upper()}' has no daily price history available.")
     quote = series["indicators"]["quote"][0]
 
     dates = [datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d") for ts in timestamps]

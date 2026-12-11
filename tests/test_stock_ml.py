@@ -16,7 +16,12 @@ if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
 from stock_ml.analysis import compute_technical_indicators, detect_anomalies  # noqa: E402
-from stock_ml.data_loader import DEFAULT_SPECS, generate_synthetic_ohlcv, validate_ohlcv_dataframe  # noqa: E402
+from stock_ml.data_loader import (  # noqa: E402
+    DEFAULT_SPECS,
+    generate_synthetic_ohlcv,
+    search_yahoo_symbols,
+    validate_ohlcv_dataframe,
+)
 from stock_ml.model import FEATURE_COLUMNS, build_ml_features, train_and_evaluate  # noqa: E402
 from stock_ml.pipeline import run_pipeline  # noqa: E402
 
@@ -133,4 +138,29 @@ def test_multi_brand_and_custom_ticker_support(tmp_path: Path) -> None:
 
     assert set(result["summaries"].keys()) == set(brands)
     assert result["charts"]["Multi-Stock Comparison"].exists()
+
+
+def test_search_yahoo_symbols_filters_equities_and_etfs(monkeypatch: pytest.MonkeyPatch) -> None:
+    payload = {
+        "quotes": [
+            {"symbol": "RELIANCE.NS", "shortname": "RELIANCE INDUSTRIES LTD", "exchDisp": "NSE", "quoteType": "EQUITY"},
+            {"symbol": "BTC-USD", "shortname": "Bitcoin USD", "exchDisp": "CCC", "quoteType": "CRYPTOCURRENCY"},
+            {"symbol": "SPY", "shortname": "SPDR S&P 500 ETF", "exchDisp": "NYSEArca", "quoteType": "ETF"},
+        ]
+    }
+
+    class FakeResp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self) -> bytes:
+            return json.dumps(payload).encode("utf-8")
+
+    monkeypatch.setattr("urllib.request.urlopen", lambda req, timeout=10: FakeResp())
+    results = search_yahoo_symbols("reliance")
+    assert [r["symbol"] for r in results] == ["RELIANCE.NS", "SPY"]
+    assert results[0]["exchange"] == "NSE"
 

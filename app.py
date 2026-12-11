@@ -13,6 +13,7 @@ SRC_DIR = PROJECT_ROOT / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
+from stock_ml.data_loader import search_yahoo_symbols  # noqa: E402
 from stock_ml.pipeline import run_pipeline  # noqa: E402
 
 st.set_page_config(
@@ -20,6 +21,30 @@ st.set_page_config(
     page_icon="📈",
     layout="wide",
 )
+
+POPULAR_STOCKS = [
+    "GOOGL",
+    "MSFT",
+    "AAPL",
+    "NVDA",
+    "AMZN",
+    "META",
+    "TSLA",
+    "NFLX",
+    "AMD",
+    "ORCL",
+    "IBM",
+    "RELIANCE.NS",
+    "TCS.NS",
+    "INFY.NS",
+    "HDFCBANK.NS",
+]
+
+
+@st.cache_data(show_spinner=False, ttl=900)
+def cached_symbol_search(query: str) -> list[dict[str, str]]:
+    """Cache Yahoo Finance global brand/ticker search results."""
+    return search_yahoo_symbols(query, limit=8)
 
 
 @st.cache_data(show_spinner=False, ttl=900)
@@ -40,33 +65,82 @@ def execute_analysis(
     )
 
 
+def _add_tickers_to_session(new_tickers: list[str]) -> None:
+    current = list(st.session_state.get("selected_tickers", ["GOOGL", "MSFT"]))
+    for t in new_tickers:
+        clean = t.strip().upper()
+        if clean and clean not in current:
+            current.append(clean)
+    st.session_state["selected_tickers"] = current
+
+
 def main() -> None:
     st.title("📈 Stock Price Prediction & Statistical Trend Analysis")
     st.caption(
-        "Live Yahoo Finance ingestion • Moving Averages & Bollinger Bands • "
+        "Live Yahoo Finance ingestion for any global listed stock • Moving Averages & Bollinger Bands • "
         "Causal Z-Score Anomaly Detection • Ridge & Random Forest vs. SMA-5 Baseline"
     )
 
+    if "selected_tickers" not in st.session_state:
+        st.session_state["selected_tickers"] = ["GOOGL", "MSFT"]
+
     with st.sidebar:
         st.header("Analysis Controls")
-        preset_tickers = st.multiselect(
-            "Select Tickers",
-            options=["GOOGL", "MSFT", "AAPL", "NVDA", "AMZN", "META", "TSLA", "NFLX"],
-            default=["GOOGL", "MSFT"],
+
+        # 1. Global search by company name or ticker (works for US, NSE/BSE India, UK, etc.)
+        st.markdown("**1. Search Any Listed Brand / Company**")
+        search_query = st.text_input(
+            "Search by company name or symbol",
+            placeholder="e.g. Reliance, Tata, Apple, Infosys, Sony",
+            key="brand_search_input",
+        ).strip()
+
+        if search_query:
+            try:
+                matches = cached_symbol_search(search_query)
+                if matches:
+                    labels = {
+                        f"{m['symbol']} — {m['name']} ({m['exchange']})": m["symbol"]
+                        for m in matches
+                    }
+                    chosen_label = st.selectbox(
+                        "Matching Listed Stocks",
+                        options=list(labels.keys()),
+                        key="brand_search_select",
+                    )
+                    if st.button("Add Selected Stock", use_container_width=True):
+                        _add_tickers_to_session([labels[chosen_label]])
+                        st.rerun()
+                else:
+                    st.caption("No matching equity/ETF symbols found.")
+            except RuntimeError:
+                st.caption("Live search offline — enter ticker directly below (e.g. RELIANCE.NS).")
+
+        # 2. Direct comma-separated ticker entry (submitting via Enter or button clears input & adds immediately)
+        with st.form("direct_add_form", clear_on_submit=True):
+            direct_entry = st.text_input(
+                "2. Or Type Ticker(s) Directly",
+                placeholder="e.g. TCS.NS, AMD, COST",
+            ).strip()
+            add_direct_clicked = st.form_submit_button("Add Typed Ticker(s)", use_container_width=True)
+        if add_direct_clicked and direct_entry:
+            parsed = [part.strip().upper() for part in direct_entry.split(",") if part.strip()]
+            _add_tickers_to_session(parsed)
+            st.rerun()
+
+        # 3. Active ticker multiselect (preserves any custom-added stocks)
+        all_options = list(dict.fromkeys([*POPULAR_STOCKS, *st.session_state["selected_tickers"]]))
+        tickers = st.multiselect(
+            "3. Active Tickers to Analyze",
+            options=all_options,
+            key="selected_tickers",
         )
-        custom_ticker = st.text_input(
-            "Add Custom Ticker (optional)",
-            placeholder="e.g. AMD, ORCL, INFY.NS, RELIANCE.NS",
-        ).strip().upper()
 
-        tickers: list[str] = list(preset_tickers)
-        if custom_ticker and custom_ticker not in tickers:
-            tickers.append(custom_ticker)
-
+        st.divider()
         live_mode = st.toggle(
             "Fetch Live Yahoo Finance Data",
             value=True,
-            help="Pulls real daily OHLCV market data from Yahoo Finance for every selected brand. Turn OFF for offline mode.",
+            help="Pulls real daily OHLCV market data from Yahoo Finance for every selected stock.",
         )
         horizon = st.slider("Forecast Horizon (Business Days)", min_value=1, max_value=15, value=5)
         z_threshold = st.slider(
@@ -81,7 +155,7 @@ def main() -> None:
             execute_analysis.clear()
 
     if not tickers:
-        st.warning("Select at least one stock ticker in the sidebar.")
+        st.warning("Select, search, or type at least one stock ticker in the sidebar.")
         return
 
     with st.spinner("Running statistical analysis, anomaly detection, and ML models..."):
@@ -92,10 +166,15 @@ def main() -> None:
                 horizon=horizon,
                 z_threshold=z_threshold,
             )
-        except Exception as exc:
+        except ValueError as exc:
+            st.error(
+                f"{exc} Check the symbol spelling or use **Search Any Listed Brand / Company** in the sidebar."
+            )
+            return
+        except RuntimeError as exc:
             if live_mode:
                 st.warning(
-                    f"Live Yahoo Finance fetch failed ({exc}). Falling back to offline local datasets."
+                    f"Live Yahoo Finance fetch unavailable ({exc}). Using local datasets instead."
                 )
                 result = execute_analysis(
                     tickers=tuple(tickers),
@@ -154,7 +233,15 @@ def main() -> None:
                 anom_df["Daily Return (%)"] = (anom_df["daily_return"] * 100).round(2)
                 anom_df["Z-Score"] = anom_df["return_zscore"].round(2)
                 anom_df["Volume Ratio"] = anom_df["volume_ratio"].round(2)
-                display_cols = ["Date", "anomaly_type", "Close", "Daily Return (%)", "Z-Score", "Volume Ratio", "reason"]
+                display_cols = [
+                    "Date",
+                    "anomaly_type",
+                    "Close",
+                    "Daily Return (%)",
+                    "Z-Score",
+                    "Volume Ratio",
+                    "reason",
+                ]
                 st.dataframe(
                     anom_df[display_cols].sort_values("Date", ascending=False),
                     use_container_width=True,
@@ -205,7 +292,9 @@ def main() -> None:
             summary_df = pd.DataFrame([summaries[t.upper()].to_dict() for t in tickers])
             st.dataframe(summary_df, use_container_width=True, hide_index=True)
         else:
-            st.info("Select at least 2 tickers in the sidebar to view side-by-side normalization and correlation.")
+            st.info(
+                "Select at least 2 tickers in the sidebar to view side-by-side normalization and correlation."
+            )
 
     with tab_report:
         report_text = Path(result["report_path"]).read_text(encoding="utf-8")
