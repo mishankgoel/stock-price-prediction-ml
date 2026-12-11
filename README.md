@@ -30,6 +30,7 @@ stock-price-prediction-ml/
 │   ├── visualizer.py             # Matplotlib multi-panel charts
 │   └── pipeline.py               # End-to-end orchestration, JSON metrics, Markdown report
 ├── tests/test_stock_ml.py        # Pytest unit & integration tests
+├── app.py                        # Interactive Streamlit live web dashboard
 ├── main.py                       # CLI entrypoint
 └── requirements.txt
 ```
@@ -41,13 +42,16 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 
-# Run tests
+# 1. Launch the interactive live Streamlit web dashboard (opens in browser)
+streamlit run app.py
+
+# 2. Run unit & integration tests
 pytest -v
 
-# Run full analysis & generate charts + report (bundled GOOGL & MSFT data)
+# 3. Run CLI pipeline & generate charts + report
 python main.py
 
-# Optional: fetch fresh live market data from Yahoo Finance
+# 4. Fetch fresh live market data from Yahoo Finance via CLI
 python main.py --live --tickers GOOGL MSFT
 ```
 
