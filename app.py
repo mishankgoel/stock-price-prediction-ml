@@ -51,12 +51,12 @@ def main() -> None:
         st.header("Analysis Controls")
         preset_tickers = st.multiselect(
             "Select Tickers",
-            options=["GOOGL", "MSFT", "AAPL", "NVDA", "AMZN", "META"],
+            options=["GOOGL", "MSFT", "AAPL", "NVDA", "AMZN", "META", "TSLA", "NFLX"],
             default=["GOOGL", "MSFT"],
         )
         custom_ticker = st.text_input(
             "Add Custom Ticker (optional)",
-            placeholder="e.g. TSLA, NFLX, INFY.NS",
+            placeholder="e.g. AMD, ORCL, INFY.NS, RELIANCE.NS",
         ).strip().upper()
 
         tickers: list[str] = list(preset_tickers)
@@ -65,8 +65,8 @@ def main() -> None:
 
         live_mode = st.toggle(
             "Fetch Live Yahoo Finance Data",
-            value=False,
-            help="Turn ON to pull fresh daily OHLCV market data from Yahoo Finance.",
+            value=True,
+            help="Pulls real daily OHLCV market data from Yahoo Finance for every selected brand. Turn OFF for offline mode.",
         )
         horizon = st.slider("Forecast Horizon (Business Days)", min_value=1, max_value=15, value=5)
         z_threshold = st.slider(
@@ -93,18 +93,26 @@ def main() -> None:
                 z_threshold=z_threshold,
             )
         except Exception as exc:
-            st.error(
-                f"Could not load data ({exc}). "
-                "If you added a custom ticker like AAPL or NVDA, turn ON 'Fetch Live Yahoo Finance Data' in the sidebar."
-            )
-            return
+            if live_mode:
+                st.warning(
+                    f"Live Yahoo Finance fetch failed ({exc}). Falling back to offline local datasets."
+                )
+                result = execute_analysis(
+                    tickers=tuple(tickers),
+                    live=False,
+                    horizon=horizon,
+                    z_threshold=z_threshold,
+                )
+            else:
+                st.error(f"Could not load data ({exc}).")
+                return
 
     summaries = result["summaries"]
     predictions = result["predictions"]
     anomalies_map = result["anomalies"]
     charts = result["charts"]
 
-    # KPI Rows (one bordered card per ticker so values never truncate)
+    # KPI Rows (one bordered card per ticker; clean sub-captions prevent truncation and stray arrows)
     st.subheader("Market & Model Snapshot")
     for raw_ticker in tickers:
         ticker = raw_ticker.upper()
@@ -116,9 +124,12 @@ def main() -> None:
             st.markdown(f"**{ticker}** ({summary.start_date} to {summary.end_date})")
             m1, m2, m3, m4 = st.columns(4)
             m1.metric("Latest Close", f"${summary.latest_close:.2f}", f"{summary.total_return_pct:+.2f}%")
-            m2.metric("Winner MAPE (by RMSE)", f"{best.mape_pct:.2f}%", best.model_name, delta_color="off")
-            m3.metric("Directional Acc.", f"{best.directional_accuracy_pct:.1f}%", f"R² {best.r2:.3f}", delta_color="off")
-            m4.metric("Anomalies (|Z|>=2.5)", str(summary.anomaly_count), regime_short, delta_color="off")
+            m2.metric("Model MAPE", f"{best.mape_pct:.2f}%")
+            m2.caption(f"Best: {best.model_name}")
+            m3.metric("Dir. Accuracy", f"{best.directional_accuracy_pct:.1f}%")
+            m3.caption(f"R² {best.r2:.3f}")
+            m4.metric("Anomalies", str(summary.anomaly_count))
+            m4.caption(f"Regime: {regime_short}")
 
     st.divider()
 

@@ -37,11 +37,11 @@ DEFAULT_SPECS: dict[str, SyntheticStockSpec] = {
         base_volume=26_000_000,
         seed=101,
         shocks=(
-            (65, 0.088),   # Earnings beat surge
-            (142, -0.072), # Regulatory headline pullback
-            (245, 0.069),  # AI cloud momentum rally
-            (340, -0.064), # Broad tech correction
-            (448, 0.078),  # Strong ad & cloud quarter
+            (65, 0.088),
+            (142, -0.072),
+            (245, 0.069),
+            (340, -0.064),
+            (448, 0.078),
         ),
     ),
     "MSFT": SyntheticStockSpec(
@@ -52,14 +52,67 @@ DEFAULT_SPECS: dict[str, SyntheticStockSpec] = {
         base_volume=21_500_000,
         seed=202,
         shocks=(
-            (72, 0.064),   # Enterprise AI growth surge
-            (158, -0.058), # CapEx guidance dip
-            (255, 0.062),  # Azure acceleration rally
-            (352, -0.055), # Sector rotation pullback
-            (462, 0.067),  # Record operating margin beat
+            (72, 0.064),
+            (158, -0.058),
+            (255, 0.062),
+            (352, -0.055),
+            (462, 0.067),
         ),
     ),
+    "AAPL": SyntheticStockSpec(
+        ticker="AAPL",
+        start_price=185.0,
+        annual_drift=0.18,
+        annual_volatility=0.21,
+        base_volume=48_000_000,
+        seed=303,
+        shocks=((80, 0.061), (190, -0.052), (310, 0.058), (430, 0.065)),
+    ),
+    "NVDA": SyntheticStockSpec(
+        ticker="NVDA",
+        start_price=62.0,
+        annual_drift=0.38,
+        annual_volatility=0.40,
+        base_volume=55_000_000,
+        seed=404,
+        shocks=((55, 0.115), (165, -0.095), (275, 0.105), (410, -0.085)),
+    ),
+    "AMZN": SyntheticStockSpec(
+        ticker="AMZN",
+        start_price=154.0,
+        annual_drift=0.21,
+        annual_volatility=0.25,
+        base_volume=39_000_000,
+        seed=505,
+        shocks=((68, 0.074), (178, -0.061), (295, 0.068), (440, 0.072)),
+    ),
+    "META": SyntheticStockSpec(
+        ticker="META",
+        start_price=358.0,
+        annual_drift=0.26,
+        annual_volatility=0.30,
+        base_volume=17_500_000,
+        seed=606,
+        shocks=((60, 0.120), (170, -0.088), (300, 0.079), (425, -0.069)),
+    ),
 }
+
+
+def _build_spec_for_ticker(ticker: str) -> SyntheticStockSpec:
+    """Return a known spec or a deterministic fallback spec for any arbitrary ticker."""
+    upper = ticker.upper()
+    if upper in DEFAULT_SPECS:
+        return DEFAULT_SPECS[upper]
+    seed = sum((idx + 1) * ord(ch) for idx, ch in enumerate(upper))
+    return SyntheticStockSpec(
+        ticker=upper,
+        start_price=100.0 + (seed % 250),
+        annual_drift=0.14 + ((seed % 15) / 100.0),
+        annual_volatility=0.22 + ((seed % 12) / 100.0),
+        base_volume=12_000_000 + (seed % 20) * 1_000_000,
+        seed=seed,
+        shocks=((85, 0.068), (210, -0.062), (345, 0.071)),
+    )
 
 
 def generate_synthetic_ohlcv(
@@ -151,9 +204,8 @@ def ensure_sample_datasets(data_dir: Path, tickers: list[str] | None = None) -> 
         upper = ticker.upper()
         csv_path = data_dir / f"{upper}.csv"
         if not csv_path.exists():
-            if upper not in DEFAULT_SPECS:
-                raise ValueError(f"No default synthetic spec for ticker '{upper}'. Provide {csv_path}.")
-            df = generate_synthetic_ohlcv(DEFAULT_SPECS[upper])
+            spec = _build_spec_for_ticker(upper)
+            df = generate_synthetic_ohlcv(spec)
             df.to_csv(csv_path, index=False)
         paths[upper] = csv_path
     return paths

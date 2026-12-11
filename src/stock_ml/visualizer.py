@@ -255,8 +255,17 @@ def plot_multi_stock_comparison(
     """Plot normalized GOOGL vs MSFT performance and side-by-side model MAPE comparison."""
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
-    fig, (ax_norm, ax_bar) = plt.subplots(1, 2, figsize=(13, 5.2))
-    colors = ["#2563eb", "#16a34a", "#d97706", "#7c3aed"]
+    fig, (ax_norm, ax_bar) = plt.subplots(1, 2, figsize=(13.5, 5.4))
+    colors = [
+        "#2563eb",
+        "#16a34a",
+        "#d97706",
+        "#7c3aed",
+        "#dc2626",
+        "#0891b2",
+        "#db2777",
+        "#4f46e5",
+    ]
 
     # Left: Normalized price index (Base = 100)
     merged_returns = pd.DataFrame()
@@ -268,7 +277,7 @@ def plot_multi_stock_comparison(
             norm_price,
             label=f"{ticker} ({norm_price.iloc[-1] - 100:+.1f}%)",
             color=colors[idx % len(colors)],
-            linewidth=1.7,
+            linewidth=1.5,
         )
         merged_returns[ticker] = df.set_index("Date")["daily_return"]
 
@@ -281,20 +290,27 @@ def plot_multi_stock_comparison(
             f"Daily Return Correlation ({tickers[0]}/{tickers[1]}): {corr:.2f}",
             transform=ax_norm.transAxes,
             va="top",
-            fontsize=8.8,
+            fontsize=8.6,
             bbox={"boxstyle": "round,pad=0.4", "facecolor": "#f8fafc", "edgecolor": "#cbd5e1"},
         )
 
     ax_norm.axhline(100.0, color="#64748b", linestyle="--", linewidth=0.9)
     ax_norm.set_title("Normalized Market Performance (Base = 100)", fontsize=11.5, fontweight="bold")
     ax_norm.set_ylabel("Indexed Price (Start = 100)")
-    ax_norm.legend(loc="lower right", frameon=True, facecolor="white")
+    ax_norm.legend(
+        loc="upper left" if len(tickers) > 3 else "lower right",
+        bbox_to_anchor=(0.0, 0.85) if len(tickers) > 3 else None,
+        ncol=2 if len(tickers) > 3 else 1,
+        fontsize=8,
+        frameon=True,
+        facecolor="white",
+    )
     _format_date_axis(ax_norm)
 
     # Right: Model MAPE comparison across tickers
     model_names = [m.model_name for m in next(iter(predictions_by_ticker.values())).metrics]
     x = np.arange(len(model_names))
-    bar_width = 0.34 if len(tickers) <= 2 else 0.25
+    bar_width = min(0.34, 0.78 / max(1, len(tickers)))
 
     for idx, ticker in enumerate(tickers):
         pred_res = predictions_by_ticker[ticker]
@@ -309,23 +325,24 @@ def plot_multi_stock_comparison(
             color=colors[idx % len(colors)],
             alpha=0.88,
         )
-        for bar in bars:
-            height = bar.get_height()
-            ax_bar.annotate(
-                f"{height:.2f}%",
-                xy=(bar.get_x() + bar.get_width() / 2.0, height),
-                xytext=(0, 3),
-                textcoords="offset points",
-                ha="center",
-                va="bottom",
-                fontsize=8,
-            )
+        if len(tickers) <= 3:
+            for bar in bars:
+                height = bar.get_height()
+                ax_bar.annotate(
+                    f"{height:.2f}%",
+                    xy=(bar.get_x() + bar.get_width() / 2.0, height),
+                    xytext=(0, 3),
+                    textcoords="offset points",
+                    ha="center",
+                    va="bottom",
+                    fontsize=8,
+                )
 
     ax_bar.set_xticks(x)
     ax_bar.set_xticklabels(model_names, rotation=10)
     ax_bar.set_ylabel("Holdout MAPE (%) — Lower is Better")
     ax_bar.set_title("Model Error Comparison (Holdout MAPE %)", fontsize=11.5, fontweight="bold")
-    ax_bar.legend(frameon=True, facecolor="white")
+    ax_bar.legend(ncol=min(3, len(tickers)), fontsize=8.5, frameon=True, facecolor="white")
 
     fig.tight_layout()
     fig.savefig(out_path, dpi=150)

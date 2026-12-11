@@ -116,3 +116,21 @@ def test_end_to_end_pipeline_creates_charts_and_reports(tmp_path: Path) -> None:
     metrics = json.loads(result["metrics_path"].read_text(encoding="utf-8"))
     assert set(metrics.keys()) == {"GOOGL", "MSFT"}
     assert len(metrics["GOOGL"]["forecast"]) == 5
+
+
+def test_multi_brand_and_custom_ticker_support(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    out_dir = tmp_path / "outputs"
+    brands = ["GOOGL", "MSFT", "AAPL", "NVDA", "AMZN", "META", "ORCL"]
+
+    result = run_pipeline(
+        tickers=brands,
+        data_dir=data_dir,
+        output_dir=out_dir,
+        live=False,
+        forecast_horizon=3,
+    )
+
+    assert set(result["summaries"].keys()) == set(brands)
+    assert result["charts"]["Multi-Stock Comparison"].exists()
+
