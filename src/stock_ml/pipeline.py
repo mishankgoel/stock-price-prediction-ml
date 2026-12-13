@@ -162,6 +162,7 @@ def run_pipeline(
     metrics_path.write_text(json.dumps(metrics_payload, indent=2), encoding="utf-8")
 
     return {
+        "enriched": enriched_map,
         "summaries": summaries,
         "predictions": predictions,
         "anomalies": anomalies_map,

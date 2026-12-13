@@ -24,6 +24,11 @@ from stock_ml.data_loader import (  # noqa: E402
 )
 from stock_ml.model import FEATURE_COLUMNS, build_ml_features, train_and_evaluate  # noqa: E402
 from stock_ml.pipeline import run_pipeline  # noqa: E402
+from stock_ml.plotly_charts import (  # noqa: E402
+    build_multi_stock_figure,
+    build_prediction_eval_figure,
+    build_trend_anomaly_figure,
+)
 
 
 def test_validate_ohlcv_rejects_missing_columns() -> None:
@@ -163,4 +168,25 @@ def test_search_yahoo_symbols_filters_equities_and_etfs(monkeypatch: pytest.Monk
     results = search_yahoo_symbols("reliance")
     assert [r["symbol"] for r in results] == ["RELIANCE.NS", "SPY"]
     assert results[0]["exchange"] == "NSE"
+
+
+def test_plotly_chart_builders_return_valid_figures(tmp_path: Path) -> None:
+    result = run_pipeline(
+        tickers=["GOOGL", "MSFT"],
+        data_dir=tmp_path / "data",
+        output_dir=tmp_path / "outputs",
+        live=False,
+        forecast_horizon=5,
+    )
+    trend_fig = build_trend_anomaly_figure(
+        result["enriched"]["GOOGL"],
+        result["anomalies"]["GOOGL"],
+        "GOOGL",
+    )
+    eval_fig = build_prediction_eval_figure(result["predictions"]["GOOGL"])
+    comp_fig = build_multi_stock_figure(result["enriched"], result["predictions"])
+
+    assert len(trend_fig.data) >= 6
+    assert len(eval_fig.data) >= 5
+    assert len(comp_fig.data) >= 4
 
